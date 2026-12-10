@@ -1,3 +1,121 @@
-# New repo
+# TaskFlow API
 
-This repo was created by a Cursor cloud agent.
+REST API для задач команды. Данные лежат в PostgreSQL 16, схему создаёт Alembic, приложение и база запускаются одной командой Docker Compose.
+
+Стек: Python 3.12, FastAPI, SQLAlchemy 2, Alembic, PostgreSQL 16.
+
+## Запуск
+
+```bash
+docker compose up --build
+```
+
+После старта:
+
+- API: http://localhost:8000
+- документация: http://localhost:8000/docs
+- проверка базы: http://localhost:8000/health
+
+Контейнер API слушает `0.0.0.0:8000` и подключается к базе по имени сервиса `db`. Миграции применяются сами перед запуском Uvicorn. Данные PostgreSQL хранятся в томе `pgdata` и переживают перезапуск.
+
+Остановка с сохранением данных:
+
+```bash
+docker compose down
+```
+
+`docker compose down -v` удаляет и том с данными.
+
+Файл `.env` локальный и в git не входит. Шаблон переменных — `.env.example`. Без своего `.env` Compose берёт учебные значения `taskflow` / `taskflow` и базу `taskflow`.
+
+## Переменные
+
+| Переменная | Назначение |
+|---|---|
+| `POSTGRES_USER` | пользователь PostgreSQL |
+| `POSTGRES_PASSWORD` | пароль PostgreSQL |
+| `POSTGRES_DB` | имя базы |
+| `DATABASE_URL` | строка SQLAlchemy, внутри Compose хост — `db` |
+
+Для локального запуска без Docker укажите хост `127.0.0.1`, а не `db`:
+
+```bash
+export DATABASE_URL=postgresql+psycopg2://taskflow:taskflow@127.0.0.1:5432/taskflow
+alembic upgrade head
+uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+## Модель
+
+Пять таблиц: `users`, `projects`, `labels`, `tasks`, `comments`.
+
+- Роль пользователя: `operator` (по умолчанию) или `admin`.
+- Статус задачи: `open` (по умолчанию), `in_progress`, `done`.
+- Приоритет: `low`, `medium` (по умолчанию), `high`.
+- Цвет метки: `#RRGGBB`, по умолчанию `#6b7280`.
+- `created_at` и `updated_at` заполняет база. `updated_at` обновляет триггер при `UPDATE`.
+
+При удалении проекта удаляются его задачи и комментарии к ним. При удалении исполнителя или метки поле задачи становится `NULL`. Пользователя, у которого есть комментарии, удалить нельзя.
+
+## API
+
+Для `users`, `projects`, `labels`, `tasks` и `comments`:
+
+| Метод | URL | Код |
+|---|---|---|
+| `GET` | `/v1/{resource}` | 200 |
+| `GET` | `/v1/{resource}/{id}` | 200 |
+| `POST` | `/v1/{resource}` | 201 |
+| `PATCH` | `/v1/{resource}/{id}` | 200 |
+| `DELETE` | `/v1/{resource}/{id}` | 204 |
+
+Дополнительно:
+
+- `GET /health` — `200`, только если база отвечает;
+- `GET /v1/tasks?project_id=1&status=open`;
+- `GET /v1/comments?task_id=1`;
+- `GET /docs`.
+
+`404` — записи нет, `422` — неверное тело или query, `409` — дубликат уникального поля или чужой внешний ключ. Клиент не задаёт `id`, `created_at` и `updated_at`.
+
+## Примеры
+
+Создать пользователя:
+
+```bash
+curl -s -X POST http://localhost:8000/v1/users \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"ada@example.com","display_name":"Ada"}'
+```
+
+Создать проект:
+
+```bash
+curl -s -X POST http://localhost:8000/v1/projects \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"Отчёт","description":"Квартальный отчёт"}'
+```
+
+Открытые задачи проекта:
+
+```bash
+curl -s 'http://localhost:8000/v1/tasks?project_id=1&status=open'
+```
+
+Проверка базы:
+
+```bash
+curl -s http://localhost:8000/health
+```
+
+## Миграции
+
+Схема меняется только Alembic. `Base.metadata.create_all()` не используется.
+
+```bash
+alembic upgrade head
+alembic downgrade base
+alembic upgrade head
+```
+
+В контейнере то же самое выполняет `docker compose exec api alembic ...`.

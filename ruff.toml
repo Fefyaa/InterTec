@@ -1,0 +1,10 @@
+target-version = "py312"
+line-length = 88
+
+[lint.isort]
+known-third-party = ["alembic"]
+
+[lint.per-file-ignores]
+# Path and DATABASE_URL must be set before the application is imported.
+"alembic/env.py" = ["E402"]
+"tests/conftest.py" = ["E402", "I001"]
