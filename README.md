@@ -108,6 +108,18 @@ curl -s 'http://localhost:8000/v1/tasks?project_id=1&status=open'
 curl -s http://localhost:8000/health
 ```
 
+## Тесты
+
+Нужны Python 3.12 и PostgreSQL 16. В начале pytest схема накатывается, откатывается до нуля и накатывается снова. Между тестами таблицы очищаются.
+
+```bash
+pip install -r requirements-dev.txt
+export DATABASE_URL=postgresql+psycopg2://taskflow:taskflow@127.0.0.1:5432/taskflow
+pytest
+```
+
+Покрыты `/health`, коды CRUD, `404`, `409` на уникальности и внешних ключах, `422`, оба фильтра, каскад при удалении проекта, обнуление `assignee_id` и `label_id`, отказ удалить пользователя с комментариями.
+
 ## Миграции
 
 Схема меняется только Alembic. `Base.metadata.create_all()` не используется.
